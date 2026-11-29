@@ -114,6 +114,37 @@ class ApplicationSessionResetTest {
         }
     }
 
+    @Test
+    fun `fresh session accepts its own events while old callback references remain retired`() = runTest {
+        val dispatcher = StandardTestDispatcher(testScheduler)
+        val oldCore = object : ApplicationCore {
+            override suspend fun initialCommands() = listOf(Command.ResetApplication)
+            override suspend fun dispatch(eventJson: String): List<Command> = error("Retired event reached Core")
+        }
+        var oldClosed = 0
+        val old = ApplicationSession(backgroundScope, oldCore, native({ oldClosed++ }) {}, SessionLimits(4, 1024), dispatcher)
+        val oldCallback = old::offer
+        assertEquals(true, old.start())
+        runCurrent()
+        old.closeAndJoin()
+        val events = mutableListOf<String>()
+        val freshCore = object : ApplicationCore {
+            override suspend fun initialCommands(): List<Command> = emptyList()
+            override suspend fun dispatch(eventJson: String): List<Command> { events.add(eventJson); return emptyList() }
+        }
+        var freshClosed = 0
+        val fresh = ApplicationSession(backgroundScope, freshCore, native({ freshClosed++ }) {}, SessionLimits(4, 1024), dispatcher)
+        assertEquals(true, fresh.start())
+        assertEquals(false, oldCallback(Event.QrScanned("old")))
+        assertEquals(true, fresh.offer(Event.QrScanned("fresh")))
+        runCurrent()
+        assertEquals(listOf("{\"QrScanned\":{\"data\":\"fresh\"}}"), events)
+        assertEquals(1, oldClosed)
+        assertEquals(0, freshClosed)
+        fresh.closeAndJoin()
+        assertEquals(1, freshClosed)
+    }
+
     private fun native(onClose: () -> Unit, onExecute: (Command) -> Unit) = object : ApplicationPorts {
         override suspend fun execute(command: Command): Boolean { onExecute(command); return true }
         override fun close() = onClose()
