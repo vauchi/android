@@ -101,7 +101,7 @@ internal class AsyncApplicationPorts(
     override suspend fun awaitClosed() {
         owner.join()
         // Native close posts OS cleanup to Main; replacement must wait behind it (#773).
-        withContext(dispatcher) {}
+        withContext(dispatcher) { kotlinx.coroutines.yield() }
     }
 
     override fun close() {
