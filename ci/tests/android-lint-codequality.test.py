@@ -122,6 +122,22 @@ class AndroidLintCodequality(unittest.TestCase):
             self.assertEqual(5, len(findings))
             self.assertEqual({"blocker", "critical", "minor", "info"}, {f["severity"] for f in findings})
 
+    def test_a_report_that_declares_an_entity_is_refused(self):
+        with tempfile.TemporaryDirectory() as temp:
+            root = Path(temp)
+            reports = [self.report(root, module) for module in ("app", "display")]
+            (root / "app/src/main").mkdir(parents=True)
+            (root / "app/src/main/View.kt").write_text("")
+            reports[0].write_text(
+                '<?xml version="1.0"?>\n'
+                '<!DOCTYPE issues [<!ENTITY text "expanded">]>\n'
+                '<issues format="6"><issue id="PreparedRule" severity="Warning" message="&text;">'
+                f'<location file="{root / "app/src/main/View.kt"}" line="7"/></issue></issues>\n'
+            )
+            result = self.run_report(root, reports)
+            self.assertNotEqual(0, result.returncode, result.stdout)
+            self.assertNotIn("expanded", result.stdout)
+
 
 if __name__ == "__main__":
     unittest.main()
