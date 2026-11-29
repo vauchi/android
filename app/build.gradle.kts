@@ -342,15 +342,22 @@ apply(from = rootProject.file("test-coverage.gradle"))
 
 val verifyDisplayDependency by tasks.registering {
     doLast {
-        val components = configurations.getByName("debugRuntimeClasspath")
-            .incoming.artifacts.artifacts.map { it.id.componentIdentifier }.distinct()
-        check(components.none {
-            it is org.gradle.api.artifacts.component.ProjectComponentIdentifier && it.projectPath == ":display"
-        }) { "Application must consume the published android-display artifact" }
-        val modules = components.filterIsInstance<org.gradle.api.artifacts.component.ModuleComponentIdentifier>()
-        val display = modules.single { it.group == "app.vauchi" && it.module == "android-display" }
-        check(display.version == "0.1.0") { "Unexpected android-display version: ${display.version}" }
-        val contract = modules.single { it.group == "app.vauchi" && it.module == "contract" }
-        check(contract.version == "0.103.0") { "Display contract cohort mismatch: ${contract.version}" }
+        listOf("debugRuntimeClasspath", "releaseRuntimeClasspath", "debugUnitTestRuntimeClasspath", "debugAndroidTestRuntimeClasspath").forEach { name ->
+            val runtime = configurations.getByName(name).incoming
+            check(runtime.resolutionResult.allComponents.none {
+                val id = it.id
+                id is org.gradle.api.artifacts.component.ProjectComponentIdentifier && id.projectPath == ":display"
+            }) { "$name must consume the published android-display artifact" }
+            val modules = runtime.artifacts.artifacts.map { it.id.componentIdentifier }.distinct()
+                .filterIsInstance<org.gradle.api.artifacts.component.ModuleComponentIdentifier>()
+            // The instrumentation APK reuses dependencies packaged in its tested app.
+            val providedByApp = name == "debugAndroidTestRuntimeClasspath"
+            listOf("android-display" to "0.1.0", "contract" to "0.103.0").forEach { (module, version) ->
+                val selected = modules.filter { it.group == "app.vauchi" && it.module == module }.map { it.version }
+                check(selected == listOf(version) || (providedByApp && selected.isEmpty())) {
+                    "Unexpected $module cohort on $name: $selected"
+                }
+            }
+        }
     }
 }

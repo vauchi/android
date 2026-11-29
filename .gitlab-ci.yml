@@ -620,7 +620,7 @@ build:release:
     - echo "$ANDROID_KEYSTORE" | base64 -d > /tmp/vauchi-upload.jks
     - '[ -s /tmp/vauchi-upload.jks ] || { echo "ERROR: ANDROID_KEYSTORE is empty or invalid"; exit 1; }'
     - export ANDROID_KEYSTORE_PATH=/tmp/vauchi-upload.jks
-    - ./gradlew bundleRelease
+    - ./gradlew :app:verifyDisplayDependency bundleRelease
   after_script:
     - rm -f /tmp/vauchi-upload.jks
   artifacts:
