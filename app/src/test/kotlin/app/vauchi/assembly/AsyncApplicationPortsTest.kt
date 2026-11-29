@@ -12,6 +12,7 @@ import kotlinx.coroutines.test.StandardTestDispatcher
 import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertThrows
 import org.junit.Test
 import kotlin.coroutines.ContinuationInterceptor
 
@@ -170,6 +171,40 @@ class AsyncApplicationPortsTest {
             assertEquals(1, failures)
             assertEquals(1, released)
             assertEquals(false, port.execute(Command.RequestBiometricUnlock))
+        }
+
+    @Test
+    fun `failed native cleanup still cancels the pending OS operation`() =
+        runTest {
+            val answer = CompletableDeferred<Boolean>()
+            var cancelled = false
+            var failures = 0
+            var released = 0
+            val port =
+                adapter(
+                    backgroundScope,
+                    executeDeferred = {
+                        try {
+                            answer.await()
+                        } finally {
+                            cancelled = true
+                        }
+                    },
+                    release = {
+                        released++
+                        error("private cleanup detail")
+                    },
+                    onFailure = { failures++ },
+                )
+            assertEquals(true, port.execute(Command.RequestBiometricUnlock))
+            runCurrent()
+            val error = assertThrows(IllegalStateException::class.java) { port.close() }
+            assertEquals("private cleanup detail", error.message)
+            runCurrent()
+            assertEquals(true, cancelled)
+            assertEquals(0, failures)
+            port.close()
+            assertEquals(1, released)
         }
 
     private fun adapter(

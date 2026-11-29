@@ -191,6 +191,8 @@ class ApplicationSession internal constructor(
         }
     }
 
+    internal fun failNativeOperation() = terminate(SessionStatus.Failed(SessionFailure.ExecutionFailed))
+
     override fun close() = terminate(SessionStatus.Closed)
 
     /** Close fences native work; this also waits until Core has left its call stack. */
