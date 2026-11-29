@@ -291,7 +291,11 @@ update:bindings-version:
       # Create branch and update version (-B force-creates if stale
       # local branch exists from a previous failed pipeline retry)
       git checkout -B "$BRANCH"
-      sed -i "s|app\.vauchi:vauchi-platform:[^\"]*|app.vauchi:vauchi-platform:${BINDINGS_VERSION}|g" "$BUILD_FILE"
+      # The build file and every strict Gradle lock that names the
+      # platform move together, or the bump cannot resolve (private#1426).
+      echo "step: bump the build file and its locks"
+      CHANGED_FILES=$(sh scripts/bump-vauchi-platform.sh "$BINDINGS_VERSION")
+      echo "$CHANGED_FILES"
 
       # Verify the change was made
       if ! grep -q "app.vauchi:vauchi-platform:${BINDINGS_VERSION}" "$BUILD_FILE"; then
@@ -299,7 +303,8 @@ update:bindings-version:
         exit 1
       fi
 
-      git add "$BUILD_FILE"
+      # shellcheck disable=SC2086 # one path per line, none with spaces
+      git add $CHANGED_FILES
       git commit -m "chore: Bump vauchi-platform to $BINDINGS_VERSION"
       git push -u origin "$BRANCH"
 
@@ -628,6 +633,24 @@ build:release:
 # ============================================================
 # Test Stage (MR only, change-based)
 # ============================================================
+
+# On Alpine, the image update:bindings-version runs the script in: its
+# awk, sed and find are BusyBox's.
+test:bump-script:
+  stage: lint
+  image: ${CI_DEPENDENCY_PROXY_GROUP_IMAGE_PREFIX}/alpine:3.21
+  tags: [docker]
+  extends: .timeout-quick
+  needs: []
+  script:
+    - apk add --no-cache python3
+    - python3 scripts/tests/bump-vauchi-platform.test.py
+  rules:
+    - if: $CI_PIPELINE_SOURCE == "merge_request_event" || $CI_COMMIT_BRANCH == $CI_DEFAULT_BRANCH
+      changes:
+        - scripts/bump-vauchi-platform.sh
+        - scripts/tests/bump-vauchi-platform.test.py
+        - .gitlab-ci.yml
 
 lint:display-boundary:
   stage: lint
