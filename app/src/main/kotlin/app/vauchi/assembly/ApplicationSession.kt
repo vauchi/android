@@ -54,7 +54,11 @@ sealed interface SessionStatus {
     data class Failed(val reason: SessionFailure, val cleanupFailed: Boolean = false) : SessionStatus
 }
 
-/** One Core caller; native callbacks only offer immutable wire snapshots to its bounded inbox. */
+/**
+ * One Core caller; native callbacks only offer immutable wire snapshots to its
+ * bounded inbox. Reset retires this owner. The host waits with [closeAndJoin]
+ * before constructing fresh native owners and starting a new session.
+ */
 class ApplicationSession internal constructor(
     scope: CoroutineScope,
     private val core: ApplicationCore,
@@ -73,6 +77,7 @@ class ApplicationSession internal constructor(
     private var retainedEvents = 0
     private var retainedBytes = 0L
     private var closed = false
+    private var accepting = true
     private var started = false
     private var terminalOutcome: SessionStatus = SessionStatus.Closed
     private val mutableStatus = MutableStateFlow<SessionStatus>(SessionStatus.Starting)
@@ -135,7 +140,7 @@ class ApplicationSession internal constructor(
     }
 
     fun offer(event: Event): Boolean {
-        synchronized(guard) { if (closed) return false }
+        synchronized(guard) { if (closed || !accepting) return false }
         val wire = try {
             ContractJson.encodeEvent(event)
         } catch (_: Exception) {
@@ -145,7 +150,7 @@ class ApplicationSession internal constructor(
         val bytes = wire.toByteArray(Charsets.UTF_8).size
         var shutdown = false
         val accepted = synchronized(guard) {
-            if (closed) return@synchronized false
+            if (closed || !accepting) return@synchronized false
             if (!owner.isActive) {
                 shutdown = beginTermination(SessionStatus.Closed)
                 return@synchronized false
@@ -167,9 +172,20 @@ class ApplicationSession internal constructor(
     private suspend fun execute(commands: List<Command>) {
         for (command in commands) {
             coroutineContext.ensureActive()
-            if (synchronized(guard) { closed }) return
+            val reset = command == Command.ResetApplication
+            val active = synchronized(guard) {
+                if (closed) false else {
+                    if (reset) accepting = false
+                    true
+                }
+            }
+            if (!active) return
             if (!ports.execute(command)) {
                 terminate(SessionStatus.Failed(SessionFailure.UnhandledCommand))
+                return
+            }
+            if (reset) {
+                terminate(SessionStatus.ResetRequested)
                 return
             }
         }
@@ -191,6 +207,7 @@ class ApplicationSession internal constructor(
         synchronized(guard) {
             if (closed) return@synchronized false
             closed = true
+            accepting = false
             retainedEvents = 0
             retainedBytes = 0
             terminalOutcome = outcome
