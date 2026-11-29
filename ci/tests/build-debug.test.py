@@ -19,6 +19,7 @@ class BuildDebugTest(unittest.TestCase):
             root = Path(temp)
             (root / "ci").mkdir()
             shutil.copy(CI / "build-debug.sh", root / "ci/build-debug.sh")
+            shutil.copy(CI / "python-defusedxml.sh", root / "ci/python-defusedxml.sh")
             (root / "gradlew").write_text(f"#!/bin/sh\nexit {build_status}\n")
             (root / "gradlew").chmod(0o755)
             (root / "ci/android-lint-codequality.py").write_text(

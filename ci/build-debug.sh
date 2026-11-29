@@ -7,7 +7,7 @@ set -eu
 build_status=0
 ./gradlew assembleDebug lint || build_status=$?
 report_status=0
-python3 ci/android-lint-codequality.py --root . \
+sh ci/python-defusedxml.sh ci/android-lint-codequality.py --root . \
     app/build/reports/lint-results-debug.xml \
     display/build/reports/lint-results-debug.xml \
     > gl-code-quality-report.json || report_status=$?

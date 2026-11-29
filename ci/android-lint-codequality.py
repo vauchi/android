@@ -9,7 +9,10 @@ import hashlib
 import json
 from pathlib import Path
 import sys
-import xml.etree.ElementTree as ET
+
+# Not xml.etree: defusedxml refuses entity declarations and external
+# references instead of expanding them (vauchi/private#1438).
+import defusedxml.ElementTree as ET
 
 SEVERITIES = {"Fatal": "blocker", "Error": "critical", "Warning": "minor", "Informational": "info", "Hint": "info"}
 BUILD_FILES = {"build.gradle.kts", "build.gradle", "gradle.lockfile", "gradle.properties", "settings.gradle.kts"}
