@@ -24,14 +24,28 @@ import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.test.junit4.createEmptyComposeRule
 import androidx.compose.ui.unit.Density
 import androidx.test.core.app.ActivityScenario
+import app.vauchi.assembly.CoreResponseLimits
+import app.vauchi.assembly.PlatformApplicationCore
+import app.vauchi.contract.ContractJson
 import app.vauchi.ui.presentation.AppPresentationMedia
 import app.vauchi.ui.presentation.PresentationScreen
 import app.vauchi.ui.presentation.PresentationScreenActions
 import app.vauchi.ui.theme.LocalStatusColors
 import app.vauchi.ui.theme.StatusColors
 import app.vauchi.ui.theme.Typography
+import kotlinx.coroutines.test.StandardTestDispatcher
+import kotlinx.coroutines.test.runTest
+import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.JsonArray
+import kotlinx.serialization.json.JsonElement
+import kotlinx.serialization.json.JsonNull
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.jsonArray
+import kotlinx.serialization.json.jsonObject
+import kotlinx.serialization.json.jsonPrimitive
 import org.junit.After
 import org.junit.Assert.assertTrue
+import org.junit.Assert.assertEquals
 import org.junit.Assume.assumeTrue
 import org.junit.Before
 import org.junit.Rule
@@ -99,6 +113,36 @@ class ScreenCatalogRenderTest {
             }
         }
         assertTrue("expected at least 3 distinct captures, got ${digests.size}", digests.size >= 3)
+    }
+
+    @Test
+    fun everyCatalogueCommandDecodesThroughTheAssemblyBridge() = runTest {
+        val catalog = checkNotNull(catalogFile).readText()
+        val maxBytes = catalog.toByteArray(Charsets.UTF_8).size
+        val screens = Json.parseToJsonElement(catalog).jsonObject.getValue("screens").jsonArray
+        assertEquals(entries.size, screens.size)
+        for (screen in screens) {
+            val value = screen.jsonObject
+            val id = value.getValue("code_id").jsonPrimitive.content
+            val commands = value.getValue("commands").jsonArray
+            val envelope = JsonObject(mapOf("commands" to commands)).toString()
+            val core = PlatformApplicationCore({ envelope }, { error("Catalogue must not dispatch Core") },
+                CoreResponseLimits(maxBytes, commands.size.coerceAtLeast(1)),
+                StandardTestDispatcher(testScheduler))
+            val decoded = core.initialCommands()
+            assertEquals(id, commands.size, decoded.size)
+            commands.zip(decoded).forEach { (expected, command) ->
+                assertEquals(id, withoutNullObjectMembers(expected),
+                    withoutNullObjectMembers(Json.parseToJsonElement(ContractJson.encodeCommand(command))))
+            }
+        }
+    }
+
+    // Core serde emits optional None as null; the SDK omits those object members (SDK 103).
+    private fun withoutNullObjectMembers(value: JsonElement): JsonElement = when (value) {
+        is JsonObject -> JsonObject(value.filterValues { it != JsonNull }.mapValues { withoutNullObjectMembers(it.value) })
+        is JsonArray -> JsonArray(value.map(::withoutNullObjectMembers))
+        else -> value
     }
 
     @Composable
