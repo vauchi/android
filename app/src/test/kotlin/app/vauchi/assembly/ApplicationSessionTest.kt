@@ -170,6 +170,19 @@ class ApplicationSessionTest {
         assertEquals(emptyList<String>(), core.events)
         assertEquals(1, ports.closed)
     }
+
+    @Test
+    fun `callback during parent cancellation reports normal closure rather than overflow`() = runTest {
+        val scope = CoroutineScope(SupervisorJob() + StandardTestDispatcher(testScheduler))
+        val ports = RecordingPorts()
+        val session = ApplicationSession(scope, RecordingCore(), ports, SessionLimits(4, 1024))
+        runCurrent()
+        scope.cancel()
+        assertEquals(false, session.offer(Event.PresentationInvalidated))
+        assertEquals(SessionStatus.Closed, session.status.value)
+        assertEquals(1, ports.closed)
+        runCurrent()
+    }
 }
 
 private class RecordingCore(
