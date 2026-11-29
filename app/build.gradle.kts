@@ -131,6 +131,10 @@ android {
         // replayed from cache once the library appears.
         inputs.files(fileTree(hostNativeLibDir))
         systemProperty("robolectric.logging", "stdout")
+        systemProperty(
+            "robolectric.dependency.repo.url",
+            "https://maven-central.storage-download.googleapis.com/maven2",
+        )
         systemProperty("vauchi.screenshotDir", layout.buildDirectory.dir("screenshots").get().asFile.absolutePath)
         // Core's screen catalogue replay (`ScreenCatalogRenderTest`): the
         // catalogue path arrives as a gradle property so CI can point at
