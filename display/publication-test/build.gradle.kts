@@ -42,7 +42,7 @@ tasks.register("verifyPublishedDependencies") {
             it.id as? org.gradle.api.artifacts.component.ModuleComponentIdentifier
         }
         check(modules.filter { it.group == "app.vauchi" && it.module == "contract" }
-            .map { it.version } == listOf("0.102.0")) { "Expected exactly contract 0.102.0" }
+            .map { it.version } == listOf("0.103.0")) { "Expected exactly contract 0.103.0" }
         check(modules.filter { it.group == "app.vauchi" && it.module == "android-display" }
             .map { it.version } == listOf("0.1.0")) { "Expected the published display 0.1.0" }
         check(modules.none { it.group == "app.vauchi" && it.module == "vauchi-platform" }) {
