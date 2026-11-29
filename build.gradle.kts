@@ -9,9 +9,15 @@ plugins {
     id("com.github.triplet.play") version "4.0.0" apply false
 }
 
+// A local-bindings build leaves out the published platform AAR, which a
+// STRICT lock refuses as unresolved lock state. It is a development build:
+// no CI or release job sets the property (vauchi/private#1426).
+val usesLocalBindings =
+    hasProperty("localBindings") || System.getenv("VAUCHI_LOCAL_BINDINGS") != null
+
 allprojects {
     dependencyLocking {
         lockAllConfigurations()
-        lockMode.set(LockMode.STRICT)
+        lockMode.set(if (usesLocalBindings) LockMode.LENIENT else LockMode.STRICT)
     }
 }
