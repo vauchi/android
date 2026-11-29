@@ -343,7 +343,7 @@ apply(from = rootProject.file("test-coverage.gradle"))
 val verifyDisplayDependency by tasks.registering {
     doLast {
         val components = configurations.getByName("debugRuntimeClasspath")
-            .incoming.resolutionResult.allComponents.map { it.id }
+            .incoming.artifacts.artifacts.map { it.id.componentIdentifier }.distinct()
         check(components.none {
             it is org.gradle.api.artifacts.component.ProjectComponentIdentifier && it.projectPath == ":display"
         }) { "Application must consume the published android-display artifact" }
