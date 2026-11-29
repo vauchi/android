@@ -28,7 +28,7 @@ class ApplicationSessionTest {
                 assertEquals(emptyList<String>(), core.events)
             }
         }
-        session = ApplicationSession(backgroundScope, core, ports, SessionLimits(4, 1024))
+        session = startedSession(backgroundScope, core, ports, SessionLimits(4, 1024))
         runCurrent()
         assertEquals(listOf("initial", "ReloadTheme", "PerformNativeBack", "dispatch"), order)
         assertEquals(listOf("\"PresentationInvalidated\""), core.events)
@@ -41,7 +41,7 @@ class ApplicationSessionTest {
         val gate = CompletableDeferred<Unit>()
         val core = RecordingCore(onDispatch = { gate.await() })
         val ports = RecordingPorts()
-        val session = ApplicationSession(backgroundScope, core, ports, SessionLimits(2, 1024))
+        val session = startedSession(backgroundScope, core, ports, SessionLimits(2, 1024))
         runCurrent()
         assertEquals(true, session.offer(Event.PresentationInvalidated))
         runCurrent()
@@ -60,7 +60,7 @@ class ApplicationSessionTest {
     @Test
     fun `byte budget counts encoded UTF8 rather than UTF16 characters`() = runTest {
         val ports = RecordingPorts()
-        val session = ApplicationSession(backgroundScope, RecordingCore(), ports, SessionLimits(4, 32))
+        val session = startedSession(backgroundScope, RecordingCore(), ports, SessionLimits(4, 32))
         runCurrent()
         assertEquals(false, session.offer(Event.QrScanned("😀😀")))
         assertEquals(SessionStatus.Failed(SessionFailure.InboxFull), session.status.value)
@@ -71,7 +71,7 @@ class ApplicationSessionTest {
     fun `close discards queued events and is idempotent`() = runTest {
         val core = RecordingCore()
         val ports = RecordingPorts()
-        val session = ApplicationSession(backgroundScope, core, ports, SessionLimits(4, 1024))
+        val session = startedSession(backgroundScope, core, ports, SessionLimits(4, 1024))
         assertEquals(true, session.offer(Event.PresentationInvalidated))
         session.close()
         session.close()
@@ -86,7 +86,7 @@ class ApplicationSessionTest {
     fun `unhandled command terminates the batch before later native effects`() = runTest {
         val core = RecordingCore(initial = listOf(Command.ReloadTheme, Command.PerformNativeBack))
         val ports = RecordingPorts(handled = false)
-        val session = ApplicationSession(backgroundScope, core, ports, SessionLimits(4, 1024))
+        val session = startedSession(backgroundScope, core, ports, SessionLimits(4, 1024))
         runCurrent()
         assertEquals(listOf(Command.ReloadTheme), ports.commands)
         assertEquals(SessionStatus.Failed(SessionFailure.UnhandledCommand), session.status.value)
@@ -97,7 +97,7 @@ class ApplicationSessionTest {
     fun `engine failure exposes a fixed outcome and closes native resources`() = runTest {
         val core = RecordingCore(onDispatch = { error("private payload must not escape") })
         val ports = RecordingPorts()
-        val session = ApplicationSession(backgroundScope, core, ports, SessionLimits(4, 1024))
+        val session = startedSession(backgroundScope, core, ports, SessionLimits(4, 1024))
         runCurrent()
         assertEquals(true, session.offer(Event.AppBackgrounded))
         runCurrent()
@@ -109,7 +109,7 @@ class ApplicationSessionTest {
     fun `parent cancellation closes ports and refuses further callbacks`() = runTest {
         val scope = CoroutineScope(SupervisorJob() + StandardTestDispatcher(testScheduler))
         val ports = RecordingPorts()
-        val session = ApplicationSession(scope, RecordingCore(), ports, SessionLimits(4, 1024))
+        val session = startedSession(scope, RecordingCore(), ports, SessionLimits(4, 1024))
         runCurrent()
         scope.cancel()
         advanceUntilIdle()
@@ -122,7 +122,7 @@ class ApplicationSessionTest {
     fun `completed dispatch releases count and byte reservations`() = runTest {
         val core = RecordingCore()
         val ports = RecordingPorts()
-        val session = ApplicationSession(backgroundScope, core, ports, SessionLimits(1, 32))
+        val session = startedSession(backgroundScope, core, ports, SessionLimits(1, 32))
         runCurrent()
         repeat(10) {
             assertEquals(true, session.offer(Event.PresentationInvalidated))
@@ -138,7 +138,7 @@ class ApplicationSessionTest {
         val gate = CompletableDeferred<Unit>()
         val core = RecordingCore(onDispatch = { gate.await() })
         val ports = RecordingPorts()
-        val session = ApplicationSession(backgroundScope, core, ports, SessionLimits(4, 50))
+        val session = startedSession(backgroundScope, core, ports, SessionLimits(4, 50))
         runCurrent()
         assertEquals(true, session.offer(Event.PresentationInvalidated))
         runCurrent()
@@ -150,7 +150,7 @@ class ApplicationSessionTest {
     @Test
     fun `admitted wire snapshot survives later mutation of the supplied event`() = runTest {
         val core = RecordingCore()
-        val session = ApplicationSession(backgroundScope, core, RecordingPorts(), SessionLimits(4, 1024))
+        val session = startedSession(backgroundScope, core, RecordingPorts(), SessionLimits(4, 1024))
         val bytes = mutableListOf(1u.toUByte())
         assertEquals(true, session.offer(Event.BleDeviceDiscovered(bytes, "peer", -60)))
         bytes[0] = 2u.toUByte()
@@ -163,7 +163,7 @@ class ApplicationSessionTest {
     fun `invalid native event terminates with a fixed codec outcome`() = runTest {
         val core = RecordingCore()
         val ports = RecordingPorts()
-        val session = ApplicationSession(backgroundScope, core, ports, SessionLimits(4, 1024))
+        val session = startedSession(backgroundScope, core, ports, SessionLimits(4, 1024))
         runCurrent()
         assertEquals(false, session.offer(Event.QrScanned("\uD800")))
         assertEquals(SessionStatus.Failed(SessionFailure.InvalidEvent), session.status.value)
@@ -175,7 +175,7 @@ class ApplicationSessionTest {
     fun `callback during parent cancellation reports normal closure rather than overflow`() = runTest {
         val scope = CoroutineScope(SupervisorJob() + StandardTestDispatcher(testScheduler))
         val ports = RecordingPorts()
-        val session = ApplicationSession(scope, RecordingCore(), ports, SessionLimits(4, 1024))
+        val session = startedSession(scope, RecordingCore(), ports, SessionLimits(4, 1024))
         runCurrent()
         scope.cancel()
         assertEquals(false, session.offer(Event.PresentationInvalidated))
@@ -222,3 +222,13 @@ private class RecordingPorts(
 
     override fun close() { closed++ }
 }
+
+private fun kotlinx.coroutines.test.TestScope.startedSession(
+    scope: CoroutineScope,
+    core: ApplicationCore,
+    ports: ApplicationPorts,
+    limits: SessionLimits,
+): ApplicationSession =
+    ApplicationSession(scope, core, ports, limits, StandardTestDispatcher(testScheduler)).also {
+        assertEquals(true, it.start())
+    }

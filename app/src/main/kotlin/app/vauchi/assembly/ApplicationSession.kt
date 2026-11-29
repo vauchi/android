@@ -7,15 +7,18 @@ import app.vauchi.contract.Command
 import app.vauchi.contract.ContractJson
 import app.vauchi.contract.Event
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.CoroutineStart
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.awaitCancellation
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
-import kotlinx.coroutines.yield
 import kotlin.coroutines.coroutineContext
 
 interface ApplicationCore {
@@ -23,7 +26,11 @@ interface ApplicationCore {
     suspend fun dispatch(eventJson: String): List<Command>
 }
 
-/** Close must fence execution and callbacks immediately, including from native callback threads. */
+/**
+ * Close fences execution and callbacks immediately, including reentrant native
+ * callback threads. It must be nonblocking and attempt every owned resource;
+ * the session makes one cleanup attempt and reports any cleanup failure.
+ */
 interface ApplicationPorts : AutoCloseable {
     suspend fun execute(command: Command): Boolean
 }
@@ -38,16 +45,20 @@ sealed interface SessionStatus {
     data object Starting : SessionStatus
     data object Running : SessionStatus
     data object Closed : SessionStatus
-    data class Failed(val reason: SessionFailure) : SessionStatus
+    data class Failed(val reason: SessionFailure, val cleanupFailed: Boolean = false) : SessionStatus
 }
 
 /** One Core caller; native callbacks only offer immutable wire snapshots to its bounded inbox. */
-class ApplicationSession(
+class ApplicationSession internal constructor(
     scope: CoroutineScope,
     private val core: ApplicationCore,
     private val ports: ApplicationPorts,
     private val limits: SessionLimits,
+    dispatcher: CoroutineDispatcher,
 ) : AutoCloseable {
+    constructor(scope: CoroutineScope, core: ApplicationCore, ports: ApplicationPorts, limits: SessionLimits) :
+        this(scope, core, ports, limits, Dispatchers.Default)
+
     private data class Pending(val wire: String, val bytes: Int)
 
     private val guard = Any()
@@ -56,40 +67,65 @@ class ApplicationSession(
     private var retainedEvents = 0
     private var retainedBytes = 0L
     private var closed = false
+    private var started = false
+    private var terminalOutcome: SessionStatus = SessionStatus.Closed
     private val mutableStatus = MutableStateFlow<SessionStatus>(SessionStatus.Starting)
     val status: StateFlow<SessionStatus> = mutableStatus.asStateFlow()
 
-    init {
-        owner.invokeOnCompletion { close() }
-        CoroutineScope(scope.coroutineContext + owner).launch {
-            try {
-                // Initial effects can call back before a host has assigned this owner (#773).
-                yield()
-                execute(core.initialCommands())
-                synchronized(guard) {
-                    if (!closed) mutableStatus.value = SessionStatus.Running
-                }
-                for (pending in inbox) {
-                    try {
-                        coroutineContext.ensureActive()
-                        execute(core.dispatch(pending.wire))
-                    } finally {
-                        synchronized(guard) {
-                            if (!closed) {
-                                retainedEvents--
-                                retainedBytes -= pending.bytes
-                            }
+    private val ownedScope = CoroutineScope(scope.coroutineContext + owner)
+    private val worker = ownedScope.launch(dispatcher, start = CoroutineStart.LAZY) {
+        try {
+            execute(core.initialCommands())
+            mutableStatus.compareAndSet(SessionStatus.Starting, SessionStatus.Running)
+            for (pending in inbox) {
+                try {
+                    coroutineContext.ensureActive()
+                    execute(core.dispatch(pending.wire))
+                } finally {
+                    synchronized(guard) {
+                        if (!closed) {
+                            retainedEvents--
+                            retainedBytes -= pending.bytes
                         }
                     }
                 }
-            } catch (error: CancellationException) {
-                throw error
-            } catch (_: Exception) {
-                terminate(SessionStatus.Failed(SessionFailure.ExecutionFailed))
+            }
+        } catch (error: CancellationException) {
+            if (!owner.isActive || synchronized(guard) { closed }) throw error
+            terminate(SessionStatus.Failed(SessionFailure.ExecutionFailed))
+        } catch (_: LinkageError) {
+            terminate(SessionStatus.Failed(SessionFailure.ExecutionFailed))
+        } catch (_: Exception) {
+            terminate(SessionStatus.Failed(SessionFailure.ExecutionFailed))
+        } catch (error: Throwable) {
+            terminate(SessionStatus.Failed(SessionFailure.ExecutionFailed))
+            throw error
+        } finally {
+            close()
+        }
+    }
+
+    init {
+        // Cancellation cleanup cannot wait for a non-cooperative FFI call (#773).
+        ownedScope.launch(Dispatchers.Unconfined, start = CoroutineStart.UNDISPATCHED) {
+            try {
+                awaitCancellation()
             } finally {
                 close()
             }
         }
+        owner.invokeOnCompletion { close() }
+    }
+
+    /** Call after assigning the owner and binding its native callback sinks. */
+    fun start(): Boolean {
+        val admitted = synchronized(guard) {
+            if (closed || started || !owner.isActive) false else {
+                started = true
+                true
+            }
+        }
+        return admitted && worker.start()
     }
 
     fun offer(event: Event): Boolean {
@@ -135,6 +171,12 @@ class ApplicationSession(
 
     override fun close() = terminate(SessionStatus.Closed)
 
+    /** Close fences native work; this also waits until Core has left its call stack. */
+    suspend fun closeAndJoin() {
+        close()
+        owner.join()
+    }
+
     private fun terminate(outcome: SessionStatus) {
         if (beginTermination(outcome)) releaseNative()
     }
@@ -145,17 +187,24 @@ class ApplicationSession(
             closed = true
             retainedEvents = 0
             retainedBytes = 0
-            mutableStatus.value = outcome
+            terminalOutcome = outcome
             inbox.cancel()
             true
         }
 
     private fun releaseNative() {
         owner.cancel()
+        var cleanupFailed = false
         try {
             ports.close()
-        } catch (_: Exception) {
-            mutableStatus.value = SessionStatus.Failed(SessionFailure.ExecutionFailed)
+        } catch (error: Throwable) {
+            cleanupFailed = true
+            if (error !is Exception) throw error
+        } finally {
+            val outcome = terminalOutcome
+            mutableStatus.value = if (!cleanupFailed) outcome else {
+                SessionStatus.Failed((outcome as? SessionStatus.Failed)?.reason ?: SessionFailure.ExecutionFailed, true)
+            }
         }
     }
 }

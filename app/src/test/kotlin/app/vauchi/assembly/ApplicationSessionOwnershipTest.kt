@@ -32,11 +32,17 @@ class ApplicationSessionOwnershipTest {
             }
             override suspend fun dispatch(eventJson: String): List<Command> = emptyList()
         }
-        val session = ApplicationSession(scope, core, ports(), SessionLimits(4, 1024))
+        val session = ApplicationSession(scope, core, ports(), SessionLimits(4, 1024), UnconfinedTestDispatcher(testScheduler))
         constructed = true
-        assertEquals(emptyList<Boolean>(), observed)
-        session.close()
-        scope.cancel()
+        try {
+            assertEquals(emptyList<Boolean>(), observed)
+            assertEquals(true, session.start())
+            assertEquals(false, session.start())
+            assertEquals(listOf(true), observed)
+        } finally {
+            session.close()
+            scope.cancel()
+        }
     }
 
     @Test
@@ -46,7 +52,7 @@ class ApplicationSessionOwnershipTest {
             override suspend fun dispatch(eventJson: String): List<Command> = emptyList()
         }
         val native = ports { throw CancellationException("private internal timeout") }
-        val session = ApplicationSession(backgroundScope, core, native, SessionLimits(4, 1024))
+        val session = startedSession(backgroundScope, core, native, SessionLimits(4, 1024))
         runCurrent()
         assertEquals(SessionStatus.Failed(SessionFailure.ExecutionFailed), session.status.value)
     }
@@ -63,7 +69,7 @@ class ApplicationSessionOwnershipTest {
                 return emptyList()
             }
         }
-        val session = ApplicationSession(scope, core, ports(onClose = { nativeClosed++ }), SessionLimits(4, 1024))
+        val session = startedSession(scope, core, ports(onClose = { nativeClosed++ }), SessionLimits(4, 1024))
         runCurrent()
         assertEquals(true, session.offer(Event.PresentationInvalidated))
         runCurrent()
@@ -86,7 +92,7 @@ class ApplicationSessionOwnershipTest {
         }
         var attempts = 0
         val native = ports(onClose = { attempts++; error("private cleanup detail") })
-        val session = ApplicationSession(backgroundScope, core, native, SessionLimits(1, 1024))
+        val session = startedSession(backgroundScope, core, native, SessionLimits(1, 1024))
         assertEquals(true, session.offer(Event.AppBackgrounded))
         assertEquals(false, session.offer(Event.AppBackgrounded))
         assertEquals(SessionFailure.InboxFull, (session.status.value as SessionStatus.Failed).reason)
@@ -105,3 +111,13 @@ class ApplicationSessionOwnershipTest {
         override fun close() = onClose()
     }
 }
+
+private fun kotlinx.coroutines.test.TestScope.startedSession(
+    scope: CoroutineScope,
+    core: ApplicationCore,
+    ports: ApplicationPorts,
+    limits: SessionLimits,
+): ApplicationSession =
+    ApplicationSession(scope, core, ports, limits, StandardTestDispatcher(testScheduler)).also {
+        assertEquals(true, it.start())
+    }
