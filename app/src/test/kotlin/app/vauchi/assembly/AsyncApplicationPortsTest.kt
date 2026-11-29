@@ -11,6 +11,7 @@ import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.async
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.StandardTestDispatcher
 import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
@@ -222,7 +223,14 @@ class AsyncApplicationPortsTest {
 
                     override suspend fun dispatch(eventJson: String): List<Command> = emptyList()
                 }
-            val session = ApplicationSession(backgroundScope, core, NativeApplicationPorts(listOf(native)), SessionLimits(4, 1024), StandardTestDispatcher(testScheduler))
+            val session =
+                ApplicationSession(
+                    backgroundScope,
+                    core,
+                    NativeApplicationPorts(listOf(native)),
+                    SessionLimits(4, 1024),
+                    StandardTestDispatcher(testScheduler),
+                )
             session.start()
             runCurrent()
             session.close()
@@ -283,6 +291,35 @@ class AsyncApplicationPortsTest {
             runCurrent()
             assertEquals(SessionStatus.ResetRequested, session.status.value)
             assertEquals(1, resets)
+        }
+
+    @Test
+    fun `awaiting close on Main still waits behind already posted native cleanup`() =
+        runTest {
+            val posted = StandardTestDispatcher(testScheduler)
+            val immediate =
+                object : CoroutineDispatcher() {
+                    override fun isDispatchNeeded(context: kotlin.coroutines.CoroutineContext) = false
+
+                    override fun dispatch(
+                        context: kotlin.coroutines.CoroutineContext,
+                        block: Runnable,
+                    ) = posted.dispatch(context, block)
+                }
+            var cleanupFinished = false
+            val port =
+                AsyncApplicationPorts(
+                    backgroundScope,
+                    immediate,
+                    { false },
+                    { true },
+                    { true },
+                    release = { backgroundScope.launch(posted) { cleanupFinished = true } },
+                    onFailure = {},
+                )
+            port.close()
+            port.awaitClosed()
+            assertEquals(true, cleanupFinished)
         }
 
     private fun adapter(
