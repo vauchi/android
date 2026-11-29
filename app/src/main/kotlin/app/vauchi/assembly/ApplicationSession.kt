@@ -50,6 +50,7 @@ sealed interface SessionStatus {
     data object Starting : SessionStatus
     data object Running : SessionStatus
     data object Closed : SessionStatus
+    data object ResetRequested : SessionStatus
     data class Failed(val reason: SessionFailure, val cleanupFailed: Boolean = false) : SessionStatus
 }
 
