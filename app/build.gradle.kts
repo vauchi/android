@@ -244,7 +244,7 @@ tasks.withType<Test>().configureEach {
 }
 
 dependencies {
-    implementation(project(":display"))
+    implementation("app.vauchi:android-display:0.1.0")
     // Runtime activation must retire the legacy HCE service first (private#773).
     testImplementation("app.vauchi:android-hw:0.1.0")
     // Core Android
@@ -338,3 +338,19 @@ dependencies {
 }
 
 apply(from = rootProject.file("test-coverage.gradle"))
+
+
+val verifyDisplayDependency by tasks.registering {
+    doLast {
+        val components = configurations.getByName("debugRuntimeClasspath")
+            .incoming.resolutionResult.allComponents.map { it.id }
+        check(components.none {
+            it is org.gradle.api.artifacts.component.ProjectComponentIdentifier && it.projectPath == ":display"
+        }) { "Application must consume the published android-display artifact" }
+        val modules = components.filterIsInstance<org.gradle.api.artifacts.component.ModuleComponentIdentifier>()
+        val display = modules.single { it.group == "app.vauchi" && it.module == "android-display" }
+        check(display.version == "0.1.0") { "Unexpected android-display version: ${display.version}" }
+        val contract = modules.single { it.group == "app.vauchi" && it.module == "contract" }
+        check(contract.version == "0.103.0") { "Display contract cohort mismatch: ${contract.version}" }
+    }
+}

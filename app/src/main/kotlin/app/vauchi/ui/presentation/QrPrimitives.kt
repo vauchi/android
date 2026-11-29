@@ -12,17 +12,14 @@ import androidx.camera.core.resolutionselector.ResolutionSelector
 import androidx.camera.core.resolutionselector.ResolutionStrategy
 import androidx.camera.lifecycle.ProcessCameraProvider
 import androidx.camera.view.PreviewView
-import androidx.compose.foundation.Image
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -43,9 +40,6 @@ import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.asImageBitmap
-import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
@@ -54,80 +48,16 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import app.vauchi.BuildConfig
+import app.vauchi.camera.CameraFailure
 import app.vauchi.ui.components.FrameDump
 import app.vauchi.ui.components.PermissionRationaleDialog
 import app.vauchi.ui.components.QrCodeAnalyzer
 import app.vauchi.ui.components.rememberPermissionState
-import app.vauchi.camera.CameraFailure
 import app.vauchi.ui.coreui.LocalPermissionGrantReporter
 import app.vauchi.ui.coreui.LocalUseFrontCamera
 import app.vauchi.util.LocalizationManager
-import app.vauchi.util.generateQrBitmap
-import app.vauchi.util.qrEccLevel
 import java.util.concurrent.Executors
 import java.util.concurrent.atomic.AtomicBoolean
-
-/**
- * The widest a display code's square is drawn, in dp, for Core's size name.
- * "compact" is for a short window, where 320 dp left the camera under the
- * code no room (vauchi/private#513); anything else, absent included, is
- * standard: 2 in, the physical size the iPhone SE's 320 pt code was read
- * at from 17 cm (#9).
- */
-internal fun qrSquareMaxDp(size: String?): Int = if (size == "compact") 240 else 320
-
-@Composable
-internal fun QrDisplay(
-    data: String,
-    accessibilityLabel: String?,
-    modifier: Modifier = Modifier,
-    placement: QrPlacement? = null,
-    errorCorrection: String? = null,
-) {
-    // Recompute the bitmap whenever core hands us new payload bytes
-    // (multipart QR rotates every ~300 ms during exchange).
-    val bitmap =
-        remember(data, errorCorrection) {
-            generateQrBitmap(data, errorCorrection = qrEccLevel(errorCorrection))
-        }
-
-    Surface(
-        modifier = modifier.aspectRatio(1f),
-        shape = RoundedCornerShape(12.dp),
-        // A placed code leaves part of the square empty. That part is white,
-        // so the peer's camera sees one bright square whatever the theme.
-        color = if (placement == null) MaterialTheme.colorScheme.surfaceVariant else Color.White, // design-token-ok: a QR code needs a white quiet zone for the peer's camera
-    ) {
-        if (bitmap != null) {
-            BoxWithConstraints(modifier = Modifier.fillMaxSize()) {
-                // A short screen squeezes the square's height (Samsung S7,
-                // 640 dp tall): the code is placed in the largest square that
-                // fits, centred, never sized by the width alone.
-                val side = minOf(maxWidth, maxHeight)
-                val frame = qrFrame(placement, side.value)
-                Image(
-                    bitmap = bitmap.asImageBitmap(),
-                    contentDescription = accessibilityLabel,
-                    modifier =
-                        Modifier
-                            .offset(
-                                x = (maxWidth - side) / 2 + frame.left.dp,
-                                y = (maxHeight - side) / 2 + frame.top.dp,
-                            ).size(frame.side.dp),
-                    contentScale = ContentScale.Fit,
-                )
-            }
-        } else {
-            Box(contentAlignment = Alignment.Center, modifier = Modifier.fillMaxSize()) {
-                Icon(
-                    imageVector = Icons.Default.Warning,
-                    contentDescription = accessibilityLabel,
-                    tint = MaterialTheme.colorScheme.error,
-                )
-            }
-        }
-    }
-}
 
 /**
  * The callback the camera analyzer holds for its whole bind. The analyzer is
