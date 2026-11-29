@@ -101,9 +101,15 @@ class ApplicationSession(
             return false
         }
         val bytes = wire.toByteArray(Charsets.UTF_8).size
+        var shutdown = false
         val accepted = synchronized(guard) {
-            if (closed || !owner.isActive) return@synchronized false
+            if (closed) return@synchronized false
+            if (!owner.isActive) {
+                shutdown = beginTermination(SessionStatus.Closed)
+                return@synchronized false
+            }
             if (retainedEvents >= limits.maxEvents || retainedBytes + bytes > limits.maxEventBytes) {
+                shutdown = beginTermination(SessionStatus.Failed(SessionFailure.InboxFull))
                 false
             } else {
                 retainedEvents++
@@ -112,7 +118,7 @@ class ApplicationSession(
                 true
             }
         }
-        if (!accepted) terminate(SessionStatus.Failed(SessionFailure.InboxFull))
+        if (shutdown) releaseNative()
         return accepted
     }
 
@@ -130,14 +136,21 @@ class ApplicationSession(
     override fun close() = terminate(SessionStatus.Closed)
 
     private fun terminate(outcome: SessionStatus) {
+        if (beginTermination(outcome)) releaseNative()
+    }
+
+    private fun beginTermination(outcome: SessionStatus): Boolean =
         synchronized(guard) {
-            if (closed) return
+            if (closed) return@synchronized false
             closed = true
             retainedEvents = 0
             retainedBytes = 0
             mutableStatus.value = outcome
             inbox.cancel()
+            true
         }
+
+    private fun releaseNative() {
         owner.cancel()
         try {
             ports.close()
