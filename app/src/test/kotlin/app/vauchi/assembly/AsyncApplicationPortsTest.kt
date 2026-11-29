@@ -222,7 +222,7 @@ class AsyncApplicationPortsTest {
 
                     override suspend fun dispatch(eventJson: String): List<Command> = emptyList()
                 }
-            val session = ApplicationSession(backgroundScope, core, native, SessionLimits(4, 1024), StandardTestDispatcher(testScheduler))
+            val session = ApplicationSession(backgroundScope, core, NativeApplicationPorts(listOf(native)), SessionLimits(4, 1024), StandardTestDispatcher(testScheduler))
             session.start()
             runCurrent()
             session.close()

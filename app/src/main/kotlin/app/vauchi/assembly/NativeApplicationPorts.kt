@@ -57,5 +57,9 @@ class NativeApplicationPorts(ports: List<ApplicationPorts>) : ApplicationPorts {
         check(!failed) { "Native application cleanup failed" }
     }
 
+    override suspend fun awaitClosed() {
+        for (owner in owners.asReversed()) owner.awaitClosed()
+    }
+
     private fun isClosed(): Boolean = synchronized(guard) { closed }
 }

@@ -33,6 +33,9 @@ interface ApplicationCore {
  */
 interface ApplicationPorts : AutoCloseable {
     suspend fun execute(command: Command): Boolean
+
+    /** Called after close, before replacing owners that share native resources. */
+    suspend fun awaitClosed() {}
 }
 
 /**
@@ -195,10 +198,11 @@ class ApplicationSession internal constructor(
 
     override fun close() = terminate(SessionStatus.Closed)
 
-    /** Close fences native work; this also waits until Core has left its call stack. */
+    /** Close fences native work; this also waits for Core and deferred native operations to finish. */
     suspend fun closeAndJoin() {
         close()
         owner.join()
+        ports.awaitClosed()
     }
 
     private fun terminate(outcome: SessionStatus) {

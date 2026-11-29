@@ -36,15 +36,17 @@ internal class AsyncApplicationPorts(
     private var pending: Job? = null
     private var closed = false
     private var failed = false
+    private var resetting = false
 
     override suspend fun execute(command: Command): Boolean =
         withContext(dispatcher) {
+            if (command == Command.ResetApplication) retireDeferred()
             if (!isDeferred(command)) {
-                if (synchronized(guard) { closed || !owner.isActive }) false else executeImmediate(command)
+                if (synchronized(guard) { closed || !owner.isActive || (resetting && command != Command.ResetApplication) }) false else executeImmediate(command)
             } else {
                 val task =
                     synchronized(guard) {
-                        if (closed || !owner.isActive || pending != null) {
+                        if (closed || resetting || !owner.isActive || pending != null) {
                             null
                         } else {
                             operations.launch(start = CoroutineStart.LAZY) { runDeferred(command) }.also { pending = it }
@@ -81,7 +83,7 @@ internal class AsyncApplicationPorts(
     private fun reportFailure() {
         val notify =
             synchronized(guard) {
-                if (closed || failed) {
+                if (closed || resetting || failed) {
                     false
                 } else {
                     failed = true
@@ -89,6 +91,17 @@ internal class AsyncApplicationPorts(
                 }
             }
         if (notify) onFailure()
+    }
+
+    private fun retireDeferred() {
+        val task = synchronized(guard) { resetting = true; pending }
+        task?.cancel()
+    }
+
+    override suspend fun awaitClosed() {
+        owner.join()
+        // Native close posts OS cleanup to Main; replacement must wait behind it (#773).
+        withContext(dispatcher) {}
     }
 
     override fun close() {
