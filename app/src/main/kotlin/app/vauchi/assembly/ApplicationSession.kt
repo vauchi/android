@@ -35,6 +35,11 @@ interface ApplicationPorts : AutoCloseable {
     suspend fun execute(command: Command): Boolean
 }
 
+/**
+ * Budget for retained wire events, including active dispatch and its native
+ * effects. Native producers separately bound input before codec allocation;
+ * this budget does not bound caller payloads or temporary encoding buffers.
+ */
 data class SessionLimits(val maxEvents: Int, val maxEventBytes: Int) {
     init { require(maxEvents > 0 && maxEventBytes > 0) }
 }
