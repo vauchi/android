@@ -60,7 +60,7 @@ class ApplicationSessionTest {
     @Test
     fun `byte budget counts encoded UTF8 rather than UTF16 characters`() = runTest {
         val ports = RecordingPorts()
-        val session = ApplicationSession(backgroundScope, RecordingCore(), ports, SessionLimits(4, 26))
+        val session = ApplicationSession(backgroundScope, RecordingCore(), ports, SessionLimits(4, 32))
         runCurrent()
         assertEquals(false, session.offer(Event.QrScanned("😀😀")))
         assertEquals(SessionStatus.Failed(SessionFailure.InboxFull), session.status.value)
@@ -131,6 +131,44 @@ class ApplicationSessionTest {
         assertEquals(List(10) { "\"PresentationInvalidated\"" }, core.events)
         assertEquals(SessionStatus.Running, session.status.value)
         session.close()
+    }
+
+    @Test
+    fun `byte budget includes the event waiting for Core`() = runTest {
+        val gate = CompletableDeferred<Unit>()
+        val core = RecordingCore(onDispatch = { gate.await() })
+        val ports = RecordingPorts()
+        val session = ApplicationSession(backgroundScope, core, ports, SessionLimits(4, 50))
+        runCurrent()
+        assertEquals(true, session.offer(Event.PresentationInvalidated))
+        runCurrent()
+        assertEquals(false, session.offer(Event.QrScanned("a")))
+        assertEquals(SessionStatus.Failed(SessionFailure.InboxFull), session.status.value)
+        assertEquals(1, ports.closed)
+    }
+
+    @Test
+    fun `admitted wire snapshot survives later mutation of the supplied event`() = runTest {
+        val core = RecordingCore()
+        val session = ApplicationSession(backgroundScope, core, RecordingPorts(), SessionLimits(4, 1024))
+        val bytes = mutableListOf(1u.toUByte())
+        assertEquals(true, session.offer(Event.BleDeviceDiscovered(bytes, "peer", -60)))
+        bytes[0] = 2u.toUByte()
+        runCurrent()
+        assertEquals(listOf("{\"BleDeviceDiscovered\":{\"adv_data\":[1],\"id\":\"peer\",\"rssi\":-60}}"), core.events)
+        session.close()
+    }
+
+    @Test
+    fun `invalid native event terminates with a fixed codec outcome`() = runTest {
+        val core = RecordingCore()
+        val ports = RecordingPorts()
+        val session = ApplicationSession(backgroundScope, core, ports, SessionLimits(4, 1024))
+        runCurrent()
+        assertEquals(false, session.offer(Event.QrScanned("\uD800")))
+        assertEquals(SessionStatus.Failed(SessionFailure.InvalidEvent), session.status.value)
+        assertEquals(emptyList<String>(), core.events)
+        assertEquals(1, ports.closed)
     }
 }
 
