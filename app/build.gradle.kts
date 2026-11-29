@@ -245,6 +245,8 @@ tasks.withType<Test>().configureEach {
 
 dependencies {
     implementation(project(":display"))
+    // Runtime activation must retire the legacy HCE service first (private#773).
+    testImplementation("app.vauchi:android-hw:0.1.0")
     // Core Android
     implementation("androidx.core:core-ktx:1.15.0")
     implementation("androidx.core:core-splashscreen:1.0.1")
