@@ -169,23 +169,26 @@ class ApplicationSessionOwnershipTest {
 
     @Test
     fun `capacity stays reserved while a native command suspends`() = runTest {
-        val gate = CompletableDeferred<Unit>()
-        val core = object : ApplicationCore {
-            override suspend fun initialCommands(): List<Command> = emptyList()
-            override suspend fun dispatch(eventJson: String) = listOf(Command.ReloadTheme)
+        val bytes = ContractJson.encodeEvent(Event.AppBackgrounded).toByteArray(Charsets.UTF_8).size
+        for (limits in listOf(SessionLimits(1, 1024), SessionLimits(2, bytes))) {
+            val gate = CompletableDeferred<Unit>()
+            val core = object : ApplicationCore {
+                override suspend fun initialCommands(): List<Command> = emptyList()
+                override suspend fun dispatch(eventJson: String) = listOf(Command.ReloadTheme)
+            }
+            var closed = 0
+            val native = object : ApplicationPorts {
+                override suspend fun execute(command: Command): Boolean { gate.await(); return true }
+                override fun close() { closed++ }
+            }
+            val session = startedSession(backgroundScope, core, native, limits)
+            runCurrent()
+            assertEquals(true, session.offer(Event.AppBackgrounded))
+            runCurrent()
+            assertEquals(false, session.offer(Event.PresentationInvalidated))
+            assertEquals(SessionStatus.Failed(SessionFailure.InboxFull), session.status.value)
+            assertEquals(1, closed)
         }
-        var closed = 0
-        val native = object : ApplicationPorts {
-            override suspend fun execute(command: Command): Boolean { gate.await(); return true }
-            override fun close() { closed++ }
-        }
-        val session = startedSession(backgroundScope, core, native, SessionLimits(1, 1024))
-        runCurrent()
-        assertEquals(true, session.offer(Event.AppBackgrounded))
-        runCurrent()
-        assertEquals(false, session.offer(Event.PresentationInvalidated))
-        assertEquals(SessionStatus.Failed(SessionFailure.InboxFull), session.status.value)
-        assertEquals(1, closed)
     }
 
     @Test
