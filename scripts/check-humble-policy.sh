@@ -2,10 +2,14 @@
 # SPDX-FileCopyrightText: 2026 Mattia Egloff <mattia.egloff@pm.me>
 # SPDX-License-Identifier: GPL-3.0-or-later
 set -euo pipefail
-case "${1:-mr}" in
+if [[ "$#" -ne 1 ]]; then
+    echo 'Usage: check-humble-policy.sh mr|release' >&2
+    exit 2
+fi
+case "$1" in
     mr) set -- ;;
     release) set -- --require-zero ;;
-    *) echo 'Usage: check-humble-policy.sh [mr|release]' >&2; exit 2 ;;
+    *) echo 'Usage: check-humble-policy.sh mr|release' >&2; exit 2 ;;
 esac
 : "${CI_PROJECT_DIR:?CI_PROJECT_DIR must select the application checkout}"
 cd "$CI_PROJECT_DIR"

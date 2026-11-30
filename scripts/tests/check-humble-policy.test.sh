@@ -30,21 +30,27 @@ run() {
 for mode in mr release; do
     run "$mode"
     expect test "$result" -eq 0
-    expect grep -qx android "$POLICY_CALLS"
-    expect grep -qx -- --repo-path "$POLICY_CALLS"
-    expect grep -qxF "$CI_PROJECT_DIR" "$POLICY_CALLS"
-    expect grep -qxF .ratchet-scripts/humble_check.baseline.json "$POLICY_CALLS"
-    if [[ "$mode" == release ]]; then
-        expect grep -qx -- --require-zero "$POLICY_CALLS"
-    else
-        if grep -qx -- --require-zero "$POLICY_CALLS"; then failed=$((failed + 1)); else passed=$((passed + 1)); fi
-    fi
+    printf '%s\n' "$CI_PROJECT_DIR" .ratchet-scripts/humble_check.py \
+        --repo android --repo-path "$CI_PROJECT_DIR" \
+        --config .ratchet-scripts/humble_check_rules.json \
+        --check .ratchet-scripts/humble_check.baseline.json > "$scratch/expected"
+    if [[ "$mode" == release ]]; then printf '%s\n' --require-zero >> "$scratch/expected"; fi
+    expect cmp "$scratch/expected" "$POLICY_CALLS"
 done
 export POLICY_EXIT=8
 run mr
 expect test "$result" -eq 8
 unset POLICY_EXIT
 run unknown
+expect test "$result" -eq 2
+expect test ! -s "$POLICY_CALLS"
+run
+expect test "$result" -eq 2
+expect test ! -s "$POLICY_CALLS"
+run ''
+expect test "$result" -eq 2
+expect test ! -s "$POLICY_CALLS"
+run mr unexpected
 expect test "$result" -eq 2
 expect test ! -s "$POLICY_CALLS"
 export CI_PROJECT_DIR=''
