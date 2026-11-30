@@ -19,9 +19,9 @@ AuthorEmail: mattia.egloff@pm.me
 AuthorWebSite: https://vauchi.app
 
 WebSite: https://vauchi.app
-SourceCode: https://gitlab.com/vauchi/android
-IssueTracker: https://gitlab.com/vauchi/android/-/issues
-Changelog: https://gitlab.com/vauchi/android/-/releases
+SourceCode: https://gitlab.com/vauchi/android-app
+IssueTracker: https://gitlab.com/vauchi/android-app/-/issues
+Changelog: https://gitlab.com/vauchi/android-app/-/releases
 
 Name: Vauchi
 AutoName: Vauchi
@@ -34,7 +34,7 @@ Description: |
   encrypted, decentralized. Works without Google Play Services.
 
 RepoType: git
-Repo: https://gitlab.com/vauchi/android.git
+Repo: https://gitlab.com/vauchi/android-app.git
 
 Builds:
   - versionName: 0.5.0

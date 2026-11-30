@@ -1,11 +1,11 @@
 <!-- SPDX-FileCopyrightText: 2026 Mattia Egloff <mattia.egloff@pm.me> -->
 <!-- SPDX-License-Identifier: GPL-3.0-or-later -->
 
-> **Mirror:** This repo is a read-only mirror of [gitlab.com/vauchi/android](https://gitlab.com/vauchi/android). Please open issues and merge requests there.
+> **Mirror:** This repo is a read-only mirror of [gitlab.com/vauchi/android-app](https://gitlab.com/vauchi/android-app). Please open issues and merge requests there.
 
-[![Pipeline](https://img.shields.io/endpoint?url=https://vauchi.gitlab.io/android/badges/pipeline.json&label=pipeline)](https://gitlab.com/vauchi/android)
-[![Coverage](https://img.shields.io/endpoint?url=https://vauchi.gitlab.io/android/badges/coverage.json&label=coverage)](https://gitlab.com/vauchi/android)
-[![REUSE](https://api.reuse.software/badge/gitlab.com/vauchi/android)](https://api.reuse.software/info/gitlab.com/vauchi/android)
+[![Pipeline](https://img.shields.io/endpoint?url=https://vauchi.gitlab.io/android-app/badges/pipeline.json&label=pipeline)](https://gitlab.com/vauchi/android-app)
+[![Coverage](https://img.shields.io/endpoint?url=https://vauchi.gitlab.io/android-app/badges/coverage.json&label=coverage)](https://gitlab.com/vauchi/android-app)
+[![REUSE](https://api.reuse.software/badge/gitlab.com/vauchi/android-app)](https://api.reuse.software/info/gitlab.com/vauchi/android-app)
 
 > [!NOTE]
 > **You're early — and that's the point.** Vauchi is pre-alpha and
