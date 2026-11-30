@@ -344,24 +344,66 @@ dependencies {
 apply(from = rootProject.file("test-coverage.gradle"))
 
 
-val verifyDisplayDependency by tasks.registering {
-    doLast {
-        listOf("debugRuntimeClasspath", "releaseRuntimeClasspath", "debugUnitTestRuntimeClasspath", "debugAndroidTestRuntimeClasspath").forEach { name ->
-            val runtime = configurations.getByName(name).incoming
-            check(runtime.resolutionResult.allComponents.none {
-                val id = it.id
-                id is org.gradle.api.artifacts.component.ProjectComponentIdentifier && id.projectPath == ":display"
-            }) { "$name must consume the published android-display artifact" }
-            val modules = runtime.artifacts.artifacts.map { it.id.componentIdentifier }.distinct()
-                .filterIsInstance<org.gradle.api.artifacts.component.ModuleComponentIdentifier>()
+abstract class VerifyDisplayDependencyTask : DefaultTask() {
+    @get:Input
+    abstract val projectsByClasspath: MapProperty<String, List<String>>
+
+    @get:Input
+    abstract val modulesByClasspath: MapProperty<String, List<String>>
+
+    @get:Classpath
+    abstract val artifactFiles: ConfigurableFileCollection
+
+    @TaskAction
+    fun verify() {
+        val modules = modulesByClasspath.get()
+        projectsByClasspath.get().forEach { (name, projects) ->
+            check(":display" !in projects) { "$name must consume the published android-display artifact" }
             // The instrumentation APK reuses dependencies packaged in its tested app.
             val providedByApp = name == "debugAndroidTestRuntimeClasspath"
             listOf("android-display" to "0.1.0", "contract" to "0.103.0").forEach { (module, version) ->
-                val selected = modules.filter { it.group == "app.vauchi" && it.module == module }.map { it.version }
+                val prefix = "app.vauchi:$module:"
+                val selected = modules.getValue(name).filter { it.startsWith(prefix) }.map { it.removePrefix(prefix) }
                 check(selected == listOf(version) || (providedByApp && selected.isEmpty())) {
                     "Unexpected $module cohort on $name: $selected"
                 }
             }
         }
+    }
+
+    companion object {
+        fun projectPaths(root: org.gradle.api.artifacts.result.ResolvedComponentResult): List<String> {
+            val pending = ArrayDeque<org.gradle.api.artifacts.result.ResolvedComponentResult>()
+            val visited = mutableSetOf<org.gradle.api.artifacts.component.ComponentIdentifier>()
+            val projects = mutableListOf<String>()
+            pending.add(root)
+            while (pending.isNotEmpty()) {
+                val component = pending.removeFirst()
+                if (!visited.add(component.id)) continue
+                (component.id as? org.gradle.api.artifacts.component.ProjectComponentIdentifier)?.let {
+                    projects.add(it.projectPath)
+                }
+                component.dependencies.filterIsInstance<org.gradle.api.artifacts.result.ResolvedDependencyResult>()
+                    .forEach { pending.add(it.selected) }
+            }
+            return projects.sorted()
+        }
+    }
+}
+
+val verifyDisplayDependency by tasks.registering(VerifyDisplayDependencyTask::class) {
+    listOf("debugRuntimeClasspath", "releaseRuntimeClasspath", "debugUnitTestRuntimeClasspath", "debugAndroidTestRuntimeClasspath").forEach { name ->
+        val incoming = configurations.getByName(name).incoming
+        val external = incoming.artifactView {
+            componentFilter { it is org.gradle.api.artifacts.component.ModuleComponentIdentifier }
+        }.artifacts
+        projectsByClasspath.put(name, incoming.resolutionResult.rootComponent.map { root ->
+            VerifyDisplayDependencyTask.projectPaths(root)
+        })
+        modulesByClasspath.put(name, external.resolvedArtifacts.map { artifacts ->
+            artifacts.map { it.id.componentIdentifier as org.gradle.api.artifacts.component.ModuleComponentIdentifier }
+                .map { "${it.group}:${it.module}:${it.version}" }.distinct().sorted()
+        })
+        artifactFiles.from(external.artifactFiles)
     }
 }

@@ -701,6 +701,7 @@ test:unit:
   script:
     - ./gradlew test :app:verifyDisplayDependency
     - python3 ci/tests/dependency-locking.test.py
+    - python3 ci/tests/display-dependency-guard.test.py
     - sh ci/python-defusedxml.sh ci/tests/android-lint-codequality.test.py
     - python3 ci/tests/build-debug.test.py
   artifacts:
