@@ -414,7 +414,8 @@ lint:cross-cutting-blocking:
         app/src/main/kotlin/app/vauchi
     - bash scripts/check-no-hardcoded-strings.sh
         display/src/main/kotlin/app/vauchi
-    - python3 .ratchet-scripts/humble_check.py --repo "${CI_PROJECT_NAME}" --repo-path "${CI_PROJECT_DIR}" --config .ratchet-scripts/humble_check_rules.json --check .ratchet-scripts/humble_check.baseline.json
+    - bash scripts/tests/check-humble-policy.test.sh
+    - bash scripts/check-humble-policy.sh mr
     # VCI01 (ADR-025): this repo's CI builds no Core crate; it downloads
     # Core's published libraries instead.
     - .ratchet-scripts/check-no-core-build.sh "${CI_PROJECT_DIR}" .ratchet-scripts/check-no-core-build.baseline
@@ -434,6 +435,8 @@ lint:cross-cutting-blocking:
 # this job so a failing gate blocks the Play Store upload.
 release:ratchet-zero:
   extends: .release-ratchet-zero
+  script:
+    - bash scripts/check-humble-policy.sh release
 
 # A stable tag signs and ships, so it must point at a commit that reached
 # main through review: any Maintainer token can tag an arbitrary commit
